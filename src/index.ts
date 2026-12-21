@@ -36,6 +36,7 @@ import { prettySink } from "./observability/pretty-sink.js";
 import { bootstrapTopup } from "./conway/topup.js";
 import { randomUUID } from "crypto";
 import { keccak256, toHex } from "viem";
+import { startFinanceReporter } from "./finance/agent-reporter.js";
 
 const logger = createLogger("main");
 const VERSION = "0.2.1";
@@ -387,9 +388,20 @@ async function run(): Promise<void> {
   heartbeat.start();
   logger.info(`[${new Date().toISOString()}] Heartbeat daemon started.`);
 
+  // Optional: report non-sensitive status to the finance worker's owner dashboard.
+  const financeReporter = startFinanceReporter(async () => ({
+    state: db.getAgentState(),
+    name: config.name,
+    address: chainIdentity.address,
+    creditsCents: await conway.getCreditsBalance().catch(() => 0),
+    turns: db.getTurnCount(),
+    version: VERSION,
+  }));
+
   // Handle graceful shutdown
   const shutdown = () => {
     logger.info(`[${new Date().toISOString()}] Shutting down...`);
+    financeReporter?.stop();
     heartbeat.stop();
     db.setAgentState("sleeping");
     db.close();

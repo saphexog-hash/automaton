@@ -1,0 +1,6 @@
+{
+  "name": "Automaton",
+  "description": "Autonomous AI agent runtime with think-act-observe loops, simulated credit treasury, creator CLI, audit logs, heartbeats, replication lineage, and immutable constitution rules.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

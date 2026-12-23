@@ -1,0 +1,249 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedNum(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isValidAgent(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             isStr(data.name, 1, 60) &&
+             isStr(data.genesisPrompt, 1, 2000) &&
+             isStr(data.runtimeDirective, 0, 2000) &&
+             data.status in ['RUNNING', 'PAUSED', 'LOW_FUNDS', 'STOPPED'] &&
+             isStr(data.accountId, 4, 80) &&
+             isStr(data.identityFingerprint, 16, 128) &&
+             isBoundedNum(data.balanceCredits, 0, 1000000000) &&
+             isBoundedNum(data.totalEarned, 0, 1000000000) &&
+             isBoundedNum(data.totalSpent, 0, 1000000000) &&
+             isBoundedNum(data.totalSweptToCreator, 0, 1000000000) &&
+             data.cycleCount is int && data.cycleCount >= 0 && data.cycleCount <= 10000000 &&
+             data.heartbeatIntervalSec is int && data.heartbeatIntervalSec >= 5 && data.heartbeatIntervalSec <= 86400 &&
+             data.heartbeatEnabled is bool &&
+             isStr(data.creatorPayoutAddress, 0, 160) &&
+             isBoundedNum(data.profitSweepThreshold, 10, 1000000000) &&
+             isBoundedNum(data.operatingReserve, 0, 1000000000) &&
+             isStr(data.parentAgentId, 0, 128) &&
+             data.generation is int && data.generation >= 0 && data.generation <= 100 &&
+             data.directiveVersion is int && data.directiveVersion >= 1 && data.directiveVersion <= 100000 &&
+             isBoundedNum(data.computeCostPerCycle, 0.1, 10000);
+    }
+
+    function isValidLog(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             isValidId(data.agentId) &&
+             data.cycleNumber is int && data.cycleNumber >= 0 && data.cycleNumber <= 10000000 &&
+             data.phase in ['THINK', 'ACT', 'OBSERVE', 'SYSTEM', 'HEARTBEAT', 'PAYOUT', 'REPLICATE', 'CONSTITUTION_BLOCK', 'CLI', 'ERROR'] &&
+             isStr(data.summary, 1, 240) &&
+             isStr(data.detail, 0, 4000) &&
+             isBoundedNum(data.deltaCredits, -1000000000, 1000000000);
+    }
+
+    function isValidAudit(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             isValidId(data.agentId) &&
+             isStr(data.proposalType, 1, 80) &&
+             isStr(data.previousValue, 0, 2000) &&
+             isStr(data.proposedValue, 0, 2000) &&
+             data.status in ['APPROVED', 'REJECTED_CONSTITUTION', 'APPLIED', 'BLOCKED_ACTION'] &&
+             isStr(data.reason, 1, 600) &&
+             isStr(data.violatedRuleId, 0, 64);
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             isValidId(data.agentId) &&
+             data.txType in ['GENESIS_FUND', 'CREATOR_FUND', 'COMPUTE_COST', 'ACTION_YIELD', 'CREATOR_SWEEP', 'REPLICATION_SEED', 'REPLICATION_RECEIVE'] &&
+             isBoundedNum(data.amountCredits, -1000000000, 1000000000) &&
+             isBoundedNum(data.balanceAfter, 0, 1000000000) &&
+             isStr(data.counterparty, 1, 160) &&
+             isStr(data.memo, 0, 300);
+    }
+
+    function isValidHeartbeat(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             isValidId(data.agentId) &&
+             isStr(data.title, 1, 120) &&
+             isStr(data.instruction, 1, 1000) &&
+             data.intervalSec is int && data.intervalSec >= 10 && data.intervalSec <= 86400 &&
+             data.enabled is bool &&
+             isStr(data.lastRunSummary, 0, 500) &&
+             data.runCount is int && data.runCount >= 0 && data.runCount <= 10000000;
+    }
+
+    match /users/{userId} {
+
+      match /agents/{agentId} {
+        allow get: if isOwner(userId) && isValidId(agentId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(agentId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'name', 'genesisPrompt', 'runtimeDirective', 'status',
+                           'accountId', 'identityFingerprint', 'balanceCredits', 'totalEarned',
+                           'totalSpent', 'totalSweptToCreator', 'cycleCount', 'heartbeatIntervalSec',
+                           'heartbeatEnabled', 'creatorPayoutAddress', 'profitSweepThreshold',
+                           'operatingReserve', 'parentAgentId', 'generation', 'directiveVersion',
+                           'computeCostPerCycle', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'name', 'genesisPrompt', 'runtimeDirective', 'status',
+                           'accountId', 'identityFingerprint', 'balanceCredits', 'totalEarned',
+                           'totalSpent', 'totalSweptToCreator', 'cycleCount', 'heartbeatIntervalSec',
+                           'heartbeatEnabled', 'creatorPayoutAddress', 'profitSweepThreshold',
+                           'operatingReserve', 'parentAgentId', 'generation', 'directiveVersion',
+                           'computeCostPerCycle', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAgent(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isValidAgent(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(agentId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().accountId == existing().accountId &&
+                         incoming().identityFingerprint == existing().identityFingerprint &&
+                         incoming().parentAgentId == existing().parentAgentId &&
+                         incoming().generation == existing().generation &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'genesisPrompt', 'runtimeDirective', 'status',
+                           'balanceCredits', 'totalEarned', 'totalSpent', 'totalSweptToCreator',
+                           'cycleCount', 'heartbeatIntervalSec', 'heartbeatEnabled',
+                           'creatorPayoutAddress', 'profitSweepThreshold', 'operatingReserve',
+                           'directiveVersion', 'computeCostPerCycle', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(agentId);
+      }
+
+      match /logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'agentId', 'cycleNumber', 'phase', 'summary',
+                           'detail', 'deltaCredits', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'agentId', 'cycleNumber', 'phase', 'summary',
+                           'detail', 'deltaCredits', 'createdAt'
+                         ]) &&
+                         isValidLog(incoming()) &&
+                         isValidTimestamp(incoming().createdAt);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      match /audits/{auditId} {
+        allow get: if isOwner(userId) && isValidId(auditId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(auditId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'agentId', 'proposalType', 'previousValue',
+                           'proposedValue', 'status', 'reason', 'violatedRuleId', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'agentId', 'proposalType', 'previousValue',
+                           'proposedValue', 'status', 'reason', 'violatedRuleId', 'createdAt'
+                         ]) &&
+                         isValidAudit(incoming()) &&
+                         isValidTimestamp(incoming().createdAt);
+        // Audit trail is strictly immutable
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /transactions/{txId} {
+        allow get: if isOwner(userId) && isValidId(txId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(txId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'agentId', 'txType', 'amountCredits',
+                           'balanceAfter', 'counterparty', 'memo', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'agentId', 'txType', 'amountCredits',
+                           'balanceAfter', 'counterparty', 'memo', 'createdAt'
+                         ]) &&
+                         isValidTransaction(incoming()) &&
+                         isValidTimestamp(incoming().createdAt);
+        // Simulated credit ledger is strictly append-only
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /heartbeats/{heartbeatId} {
+        allow get: if isOwner(userId) && isValidId(heartbeatId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(heartbeatId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'agentId', 'title', 'instruction', 'intervalSec',
+                           'enabled', 'lastRunSummary', 'runCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'agentId', 'title', 'instruction', 'intervalSec',
+                           'enabled', 'lastRunSummary', 'runCount', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidHeartbeat(incoming()) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt);
+
+        allow update: if isValidHeartbeat(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(heartbeatId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().agentId == existing().agentId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'instruction', 'intervalSec', 'enabled',
+                           'lastRunSummary', 'runCount', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(heartbeatId);
+      }
+    }
+  }
+}

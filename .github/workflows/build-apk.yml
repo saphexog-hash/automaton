@@ -1,0 +1,212 @@
+name: Build Automaton APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: 'Build target mode'
+        required: false
+        default: 'RELEASE_APK'
+  push:
+    branches:
+      - 'main'
+    paths-ignore:
+      - 'README.md'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build-apk:
+    name: Build Automaton (Release APK)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: true
+          packages: ''
+
+      - name: Accept Licenses & Install Android SDK 35
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
+            echo "::error::ANDROID_HOME / ANDROID_SDK_ROOT is not set."
+            exit 1
+          fi
+
+          SDKMANAGER_BIN=$(command -v sdkmanager || true)
+          if [ -z "$SDKMANAGER_BIN" ]; then
+            SDKMANAGER_BIN=$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
+          if [ -z "$SDKMANAGER_BIN" ] || [ ! -x "$SDKMANAGER_BIN" ]; then
+            echo "::error::sdkmanager executable not found under $SDK_ROOT."
+            exit 1
+          fi
+
+          set +o pipefail
+          yes | "$SDKMANAGER_BIN" --licenses >/dev/null
+          LIC_RC=${PIPESTATUS[1]:-0}
+          set -o pipefail
+          if [ "$LIC_RC" -ne 0 ]; then
+            echo "::error::Android SDK license acceptance failed (exit $LIC_RC)."
+            exit "$LIC_RC"
+          fi
+
+          REQUIRED_PKGS=("platform-tools" "platforms;android-35" "build-tools;35.0.0")
+          set +o pipefail
+          yes | "$SDKMANAGER_BIN" --install "${REQUIRED_PKGS[@]}"
+          INST_RC=${PIPESTATUS[1]:-0}
+          set -o pipefail
+          if [ "$INST_RC" -ne 0 ]; then
+            echo "::error::Failed to install SDK packages: ${REQUIRED_PKGS[*]}"
+            exit "$INST_RC"
+          fi
+
+          if [ ! -f "$SDK_ROOT/licenses/android-sdk-license" ]; then
+            echo "::error::android-sdk-license file missing under $SDK_ROOT/licenses."
+            exit 1
+          fi
+
+          INSTALLED=$("$SDKMANAGER_BIN" --list_installed)
+          for pkg in "${REQUIRED_PKGS[@]}"; do
+            if ! grep -Fq "$pkg" <<< "$INSTALLED"; then
+              echo "::error::Missing required Android SDK package: $pkg"
+              exit 1
+            fi
+          done
+          echo "Android SDK 35 licenses accepted & packages verified."
+
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
+      
+      - name: Setup Gradle Wrapper
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --version --no-daemon
+
+      - name: Ensure Debug Keystore
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -noprompt \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Validate Project Configuration
+        run: |
+          set -euo pipefail
+          ./gradlew tasks --no-daemon --stacktrace >/dev/null
+
+      - name: Build Release APK
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease --stacktrace --no-daemon
+
+      
+      - name: Ensure Release APK Signed
+        run: |
+          set -euo pipefail
+          UNSIGNED_APK=$(find . -path "*/build/outputs/apk/*" -type f -name "*-unsigned.apk" | head -n 1 || true)
+          if [ -n "$UNSIGNED_APK" ]; then
+            SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+            BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
+            ALIGNED_APK="${UNSIGNED_APK%-unsigned.apk}-aligned.apk"
+            SIGNED_APK="${UNSIGNED_APK%-unsigned.apk}-signed.apk"
+            "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+            "$BUILD_TOOLS/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "$SIGNED_APK" "$ALIGNED_APK"
+            rm -f "$ALIGNED_APK"
+            echo "Signed release APK created: $SIGNED_APK"
+          fi
+
+      - name: Verify Build Output
+        id: verify_output
+        run: |
+          set -euo pipefail
+          PREFERRED_DIR="app/build/outputs/apk/release"
+          OUT_FILE=""
+          if [ -d "$PREFERRED_DIR" ]; then
+            OUT_FILE=$(find "$PREFERRED_DIR" -maxdepth 2 -type f -name "*.apk" ! -name "*androidTest*" ! -name "*-unsigned.apk" | head -n 1 || true)
+          fi
+          if [ -z "$OUT_FILE" ]; then
+            OUT_FILE=$(find . -path "*/build/outputs/*" -type f -name "*.apk" ! -name "*androidTest*" ! -name "*-unsigned.apk" | head -n 1 || true)
+          fi
+          if [ -z "$OUT_FILE" ] || [ ! -f "$OUT_FILE" ] || [ ! -s "$OUT_FILE" ]; then
+            echo "::error::Build finished but no valid *.apk file was found in $PREFERRED_DIR or subprojects."
+            find . -path "*/build/outputs/*" -maxdepth 6 2>/dev/null || true
+            exit 1
+          fi
+          echo "output_file=$OUT_FILE" >> "$GITHUB_OUTPUT"
+          echo "Verified output: $OUT_FILE ($(wc -c < "$OUT_FILE") bytes)"
+
+      - name: Failure Diagnostics
+        if: failure()
+        run: |
+          echo "=== FAILURE DIAGNOSTICS ==="
+          echo "JAVA_HOME=${JAVA_HOME:-<unset>}"
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+          java -version 2>&1 || true
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -n "$SDK_ROOT" ] && [ -d "$SDK_ROOT" ]; then
+            echo "--- Licenses ($SDK_ROOT/licenses) ---"
+            ls -la "$SDK_ROOT/licenses" 2>&1 || true
+            SDKMANAGER_BIN=$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$SDKMANAGER_BIN" ]; then
+              echo "--- Installed SDK Packages ---"
+              INSTALLED=$("$SDKMANAGER_BIN" --list_installed 2>&1 || true)
+              echo "$INSTALLED"
+              echo "--- Required Packages Check ---"
+              for pkg in "platform-tools" "platforms;android-35" "build-tools;35.0.0"; do
+                if ! grep -Fq "$pkg" <<< "$INSTALLED"; then
+                  echo "MISSING PACKAGE: $pkg"
+                fi
+              done
+            fi
+          fi
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cta-release-apk
+          path: ${{ steps.verify_output.outputs.output_file }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PKG_FILE="${{ steps.verify_output.outputs.output_file }}"
+          if [ -n "$PKG_FILE" ] && [ -f "$PKG_FILE" ]; then
+            ASSET_PATH="${RUNNER_TEMP}/automaton-${GITHUB_RUN_NUMBER}.apk"
+            cp "$PKG_FILE" "$ASSET_PATH"
+            gh release create "build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" "$ASSET_PATH" \
+              --target "${GITHUB_SHA}" \
+              --title "Automaton #${GITHUB_RUN_NUMBER}" \
+              --notes "Built automatically by CTA APK BUILD" \
+              --latest
+          fi

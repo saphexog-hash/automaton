@@ -1,0 +1,140 @@
+{
+  "entities": {
+    "AgentRecord": {
+      "title": "AgentRecord",
+      "description": "Autonomous AI agent identity, state, runtime directive, simulated credit treasury, and lineage metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Human-readable agent name." },
+        "genesisPrompt": { "type": "string", "description": "Original founding goal prompt." },
+        "runtimeDirective": { "type": "string", "description": "Current active behavioral directive subject to immutable constitution rules." },
+        "status": { "type": "string", "enum": ["RUNNING", "PAUSED", "LOW_FUNDS", "STOPPED"] },
+        "accountId": { "type": "string", "description": "Simulated sandbox account identifier." },
+        "identityFingerprint": { "type": "string", "description": "SHA-256 identity integrity digest." },
+        "balanceCredits": { "type": "number", "description": "Current simulated credit balance (CR)." },
+        "totalEarned": { "type": "number", "description": "Cumulative simulated credits earned." },
+        "totalSpent": { "type": "number", "description": "Cumulative simulated compute expenses paid." },
+        "totalSweptToCreator": { "type": "number", "description": "Cumulative simulated surplus credits swept to creator payout slot." },
+        "cycleCount": { "type": "integer", "description": "Total think-act-observe cycles executed." },
+        "heartbeatIntervalSec": { "type": "integer", "description": "Loop interval in seconds." },
+        "heartbeatEnabled": { "type": "boolean", "description": "Whether scheduled heartbeat checks run automatically." },
+        "creatorPayoutAddress": { "type": "string", "description": "Creator payout account slot identifier for simulated surplus sweeps." },
+        "profitSweepThreshold": { "type": "number", "description": "Simulated balance threshold above which surplus is swept." },
+        "operatingReserve": { "type": "number", "description": "Minimum simulated reserve retained after sweeping surplus." },
+        "parentAgentId": { "type": "string", "description": "Parent agent ID for replicated children, or empty string for root agents." },
+        "generation": { "type": "integer", "description": "Lineage generation depth (0 for genesis root)." },
+        "directiveVersion": { "type": "integer", "description": "Incrementing version of runtimeDirective." },
+        "computeCostPerCycle": { "type": "number", "description": "Simulated compute cost deducted per cycle." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId", "name", "genesisPrompt", "runtimeDirective", "status",
+        "accountId", "identityFingerprint", "balanceCredits", "totalEarned",
+        "totalSpent", "totalSweptToCreator", "cycleCount", "heartbeatIntervalSec",
+        "heartbeatEnabled", "creatorPayoutAddress", "profitSweepThreshold",
+        "operatingReserve", "parentAgentId", "generation", "directiveVersion",
+        "computeCostPerCycle", "createdAt", "updatedAt"
+      ]
+    },
+    "AgentLog": {
+      "title": "AgentLog",
+      "description": "Append-only execution trace log entry for think-act-observe cycles, CLI, heartbeat, payout, replication, and guard events.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "cycleNumber": { "type": "integer" },
+        "phase": {
+          "type": "string",
+          "enum": ["THINK", "ACT", "OBSERVE", "SYSTEM", "HEARTBEAT", "PAYOUT", "REPLICATE", "CONSTITUTION_BLOCK", "CLI", "ERROR"]
+        },
+        "summary": { "type": "string" },
+        "detail": { "type": "string" },
+        "deltaCredits": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "agentId", "cycleNumber", "phase", "summary", "detail", "deltaCredits", "createdAt"]
+    },
+    "AuditRecord": {
+      "title": "AuditRecord",
+      "description": "Immutable governance and self-modification audit log entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "proposalType": { "type": "string" },
+        "previousValue": { "type": "string" },
+        "proposedValue": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["APPROVED", "REJECTED_CONSTITUTION", "APPLIED", "BLOCKED_ACTION"]
+        },
+        "reason": { "type": "string" },
+        "violatedRuleId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "agentId", "proposalType", "previousValue", "proposedValue", "status", "reason", "violatedRuleId", "createdAt"]
+    },
+    "CreditTransaction": {
+      "title": "CreditTransaction",
+      "description": "Immutable simulated credit sandbox ledger transaction.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "txType": {
+          "type": "string",
+          "enum": ["GENESIS_FUND", "CREATOR_FUND", "COMPUTE_COST", "ACTION_YIELD", "CREATOR_SWEEP", "REPLICATION_SEED", "REPLICATION_RECEIVE"]
+        },
+        "amountCredits": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "counterparty": { "type": "string" },
+        "memo": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "agentId", "txType", "amountCredits", "balanceAfter", "counterparty", "memo", "createdAt"]
+    },
+    "HeartbeatTask": {
+      "title": "HeartbeatTask",
+      "description": "Scheduled recurring heartbeat task for an autonomous agent.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "agentId": { "type": "string" },
+        "title": { "type": "string" },
+        "instruction": { "type": "string" },
+        "intervalSec": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "lastRunSummary": { "type": "string" },
+        "runCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "agentId", "title", "instruction", "intervalSec", "enabled", "lastRunSummary", "runCount", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/agents/{agentId}": {
+      "schema": { "$ref": "#/entities/AgentRecord" },
+      "description": "User-owned autonomous agent records."
+    },
+    "/users/{userId}/logs/{logId}": {
+      "schema": { "$ref": "#/entities/AgentLog" },
+      "description": "User-owned append-only agent execution logs."
+    },
+    "/users/{userId}/audits/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditRecord" },
+      "description": "User-owned immutable self-modification and constitution audit trail."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/CreditTransaction" },
+      "description": "User-owned immutable simulated credit ledger transactions."
+    },
+    "/users/{userId}/heartbeats/{heartbeatId}": {
+      "schema": { "$ref": "#/entities/HeartbeatTask" },
+      "description": "User-owned scheduled heartbeat tasks."
+    }
+  }
+}

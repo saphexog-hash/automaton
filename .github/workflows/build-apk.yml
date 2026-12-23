@@ -6,7 +6,7 @@ on:
       build_mode:
         description: 'Build target mode'
         required: false
-        default: 'RELEASE_APK'
+        default: 'DEBUG_APK'
   push:
     branches:
       - 'main'
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Build Automaton (Release APK)
+    name: Build Automaton (Debug APK)
     runs-on: ubuntu-latest
 
     steps:
@@ -119,32 +119,16 @@ jobs:
           set -euo pipefail
           ./gradlew tasks --no-daemon --stacktrace >/dev/null
 
-      - name: Build Release APK
+      - name: Build Debug APK
         run: |
           set -euo pipefail
-          ./gradlew assembleRelease --stacktrace --no-daemon
-
-      
-      - name: Ensure Release APK Signed
-        run: |
-          set -euo pipefail
-          UNSIGNED_APK=$(find . -path "*/build/outputs/apk/*" -type f -name "*-unsigned.apk" | head -n 1 || true)
-          if [ -n "$UNSIGNED_APK" ]; then
-            SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-            BUILD_TOOLS=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
-            ALIGNED_APK="${UNSIGNED_APK%-unsigned.apk}-aligned.apk"
-            SIGNED_APK="${UNSIGNED_APK%-unsigned.apk}-signed.apk"
-            "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
-            "$BUILD_TOOLS/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "$SIGNED_APK" "$ALIGNED_APK"
-            rm -f "$ALIGNED_APK"
-            echo "Signed release APK created: $SIGNED_APK"
-          fi
+          ./gradlew assembleDebug --stacktrace --no-daemon
 
       - name: Verify Build Output
         id: verify_output
         run: |
           set -euo pipefail
-          PREFERRED_DIR="app/build/outputs/apk/release"
+          PREFERRED_DIR="app/build/outputs/apk/debug"
           OUT_FILE=""
           if [ -d "$PREFERRED_DIR" ]; then
             OUT_FILE=$(find "$PREFERRED_DIR" -maxdepth 2 -type f -name "*.apk" ! -name "*androidTest*" ! -name "*-unsigned.apk" | head -n 1 || true)
@@ -189,7 +173,7 @@ jobs:
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: cta-release-apk
+          name: cta-debug-apk
           path: ${{ steps.verify_output.outputs.output_file }}
           if-no-files-found: error
           retention-days: 14
